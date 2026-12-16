@@ -52,6 +52,23 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           bundler-cache: true
+      - name: Pull database images with bounded backoff
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          # Limit concurrent registry requests and retain successfully pulled images.
+          for attempt in 1 2 3 4; do
+            if docker compose --parallel 1 pull --policy missing; then
+              exit 0
+            fi
+            if (( attempt == 4 )); then
+              echo "::error::Failed to pull database images after ${attempt} attempts"
+              exit 1
+            fi
+            delay=$((15 * (2 ** (attempt - 1)) + RANDOM % 11))
+            echo "::warning::Database image pull attempt ${attempt} failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
       - name: Verify clean-checkout setup with real services
         run: |
           # CI credentials are exported above; the wrapper must preserve them.
